@@ -1,0 +1,37 @@
+MY CONCERTS – APK BUILD
+
+Dieses Projekt enthält einen GitHub-Actions-Workflow, der automatisch eine Android-APK baut.
+
+1. ZIP entpacken.
+2. Auf github.com anmelden und ein neues, leeres Repository erstellen (z.B. MyConcerts).
+3. Den gesamten Inhalt dieses Ordners in das Repository hochladen und nach main committen.
+4. Im Repository den Reiter „Actions“ öffnen.
+5. „Build My Concerts APK“ auswählen und „Run workflow“ starten.
+6. Nach erfolgreichem Lauf den Workflow öffnen und unter „Artifacts“ die Datei „MyConcerts-APK“ herunterladen.
+7. ZIP des Artefakts auf dem Android-Handy entpacken und app-debug.apk öffnen.
+8. Falls Android fragt, dem Dateimanager die Berechtigung „Unbekannte Apps installieren“ erteilen und die Installation bestätigen.
+
+Hinweis: Dies ist eine Debug-APK für private Tests, nicht für die Veröffentlichung im Play Store.
+
+
+NEU: setlist.fm-Import
+- In der App den Reiter „Import“ öffnen.
+- Deinen setlist.fm-Benutzernamen und einen persönlichen API-Key eintragen.
+- „Besuchte Konzerte importieren“ antippen.
+- Es wird die erste Ergebnisseite (bis zu 20 Einträge) der als besucht markierten Konzerte importiert.
+- Doppelte Einträge werden übersprungen.
+- API-Key: https://www.setlist.fm/settings/api
+- API-Dokumentation: https://api.setlist.fm/docs/1.0/resource__1.0_user__userId__attended.html
+Hinweis: setlist.fm verlangt Attribution. Die App zeigt „Datenquelle: setlist.fm“ an. API-Nutzung laut setlist.fm nur für nicht-kommerzielle Zwecke; siehe Nutzungsbedingungen.
+
+NEU in dieser Version:
+- Reiter „Karte“: Konzertorte werden über den Android-Geocoder aus Venue und Ort ermittelt und als Marker auf einer OpenStreetMap-Karte dargestellt. Für Kartenkacheln und Leaflet wird eine Internetverbindung benötigt. Nicht auflösbare Adressen erscheinen nicht als Marker.
+- Reiter „Statistik“: Gesamtzahl der Konzerte, unterschiedliche Artists und Orte, Balkendiagramm der Konzertbesuche pro Jahr sowie Rangliste der meistgesehenen Artists.
+- Kartenmaterial © OpenStreetMap-Mitwirkende.
+
+Google-Kalender-Export:
+In der Konzertliste befindet sich neben jedem Konzert ein Kalender-Symbol.
+Beim Antippen öffnet Android die Kalender-App mit einem ganztägigen Termin
+(Titel = Artist, Ort = Venue und Stadt). Der Termin wird erst nach Bestätigung
+in der Kalender-App gespeichert. Es ist keine Kalender-Berechtigung nötig.
+Unterstützte Datumsformate: TT.MM.JJJJ und JJJJ-MM-TT.
