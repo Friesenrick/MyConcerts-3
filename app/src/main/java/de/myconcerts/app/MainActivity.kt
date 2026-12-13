@@ -249,20 +249,64 @@ private fun ConcertStatistics(concerts: List<Concert>) {
             StatTile("Artists", concerts.map { it.artist }.distinct().size.toString(), Modifier.weight(1f))
             StatTile("Orte", places.toString(), Modifier.weight(1f))
         }
-        Text("Konzerte pro Jahr", fontWeight=FontWeight.SemiBold)
-        if (years.isEmpty()) Text("Noch keine auswertbaren Datumsangaben.", color=Color.Gray) else {
-            Row(Modifier.fillMaxWidth().height(170.dp), horizontalArrangement=Arrangement.spacedBy(6.dp), verticalAlignment=androidx.compose.ui.Alignment.Bottom) {
-                val max = (years.values.maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
-                years.entries.takeLast(10).forEach { (year,count) ->
-                    Column(Modifier.weight(1f), horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement=Arrangement.Bottom) {
-                        Text(count.toString(), style=MaterialTheme.typography.labelSmall, color=Color.LightGray)
-                        Box(Modifier.fillMaxWidth().height((110f*count/max).coerceAtLeast(5f).dp), androidx.compose.ui.Alignment.BottomCenter) { Modifier.fillMaxSize().background(blue, MaterialTheme.shapes.small) }
-                        Text(year.toString(), style=MaterialTheme.typography.labelSmall, color=Color.Gray)
-                    }
-                }
+        
+Text("Konzerte pro Jahr", fontWeight = FontWeight.SemiBold)
+
+if (years.isEmpty()) {
+    Text(
+        "Noch keine auswertbaren Datumsangaben.",
+        color = Color.Gray
+    )
+} else {
+    val yearEntries = years.entries
+        .sortedBy { it.key }
+        .takeLast(10)
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(170.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.Bottom
+    ) {
+        val max = (yearEntries.maxOfOrNull { it.value } ?: 1)
+            .coerceAtLeast(1)
+            .toFloat()
+
+        yearEntries.forEach { entry ->
+            val year = entry.key
+            val count = entry.value
+
+            Column(
+                Modifier.weight(1f),
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom
+            ) {
+                Text(
+                    count.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.LightGray
+                )
+
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height((110f * count / max).coerceAtLeast(5f).dp)
+                        .background(blue, MaterialTheme.shapes.small)
+                )
+
+                Text(
+                    year.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.Gray
+                )
             }
         }
-        Text("Meistgesehene Artists", fontWeight=FontWeight.SemiBold)
+    }
+}
+
+Text("Meistgesehene Artists", fontWeight = FontWeight.SemiBold)
+
         artists.forEachIndexed { index, item ->
             Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) { Text("${index+1}. ${item.key}"); Text("${item.value}×", color=Color.LightGray) }
