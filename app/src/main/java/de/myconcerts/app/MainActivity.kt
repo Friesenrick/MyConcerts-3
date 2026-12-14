@@ -355,7 +355,35 @@ private fun ConcertStatistics(concerts: List<Concert>) {
         if (years.isEmpty()) Text("Noch keine auswertbaren Datumsangaben.", color=Color.Gray) else {
             Row(Modifier.fillMaxWidth().height(170.dp), horizontalArrangement=Arrangement.spacedBy(6.dp), verticalAlignment=androidx.compose.ui.Alignment.Bottom) {
                 val max = (years.values.maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
-                years.entries.takeLast(10).forEach { (year,count) ->
+             years.entries.toList().takeLast(10).forEach { entry ->
+    val year = entry.key
+    val count = entry.value
+
+    Column(
+        Modifier.weight(1f),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Bottom
+    ) {
+        Text(
+            count.toString(),
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.LightGray
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height((110f * count / max).coerceAtLeast(5f).dp)
+                .background(blue, MaterialTheme.shapes.small)
+        ) {}
+
+        Text(
+            year.toString(),
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.Gray
+        )
+    }
+}
                     Column(Modifier.weight(1f), horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement=Arrangement.Bottom) {
                         Text(count.toString(), style=MaterialTheme.typography.labelSmall, color=Color.LightGray)
                         Box(Modifier.fillMaxWidth().height((110f*count/max).coerceAtLeast(5f).dp), androidx.compose.ui.Alignment.BottomCenter) { Modifier.fillMaxSize().background(blue, MaterialTheme.shapes.small) }
