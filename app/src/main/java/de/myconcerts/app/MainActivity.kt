@@ -7,6 +7,8 @@ import android.widget.Toast
 import android.location.Geocoder
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.graphics.Color as AndroidColor
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
@@ -40,11 +42,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-data class Concert(val id: Long, val artist: String, val place: String, val date: String, val venue: String, val sourceUrl: String = "", val lat: Double = 0.0, val lon: Double = 0.0)
+data class Concert(val id: Long, val artist: String, val place: String, val date: String, val venue: String, val sourceUrl: String = "", val lat: Double = 0.0, val lon: Double = 0.0, val rating: Double? = null)
 private val bg = Color(0xFF101216)
 private val panel = Color(0xFF1B1F26)
 private val blue = Color(0xFF3988F5)
+
+private fun parseConcertDate(value: String): Long? = listOf("dd.MM.yyyy", "yyyy-MM-dd", "dd-MM-yyyy").firstNotNullOfOrNull { pattern ->
+    runCatching { SimpleDateFormat(pattern, Locale.GERMANY).apply { isLenient = false }.parse(value)?.time }.getOrNull()
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,20 +60,21 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("concerts", MODE_PRIVATE)
         fun load(): List<Concert> = runCatching {
             val a = JSONArray(prefs.getString("items", "[]"))
-            (0 until a.length()).map { i -> a.getJSONObject(i).let { Concert(it.getLong("id"), it.getString("artist"), it.getString("place"), it.getString("date"), it.getString("venue"), it.optString("sourceUrl", ""), it.optDouble("lat", 0.0), it.optDouble("lon", 0.0)) } }
+            (0 until a.length()).map { i -> a.getJSONObject(i).let { Concert(it.getLong("id"), it.getString("artist"), it.getString("place"), it.getString("date"), it.getString("venue"), it.optString("sourceUrl", ""), it.optDouble("lat", 0.0), it.optDouble("lon", 0.0), it.optDouble("rating", -1.0).takeIf { rating -> rating >= 0.0 }) } }
         }.getOrDefault(emptyList())
         setContent {
             var concerts by remember { mutableStateOf(load()) }
             var tab by remember { mutableStateOf(0) }
             var showForm by remember { mutableStateOf(false) }
             var query by remember { mutableStateOf("") }
+            var concertFilter by remember { mutableStateOf("Alle") }
             var importUser by remember { mutableStateOf("") }
             var apiKey by remember { mutableStateOf("") }
             var importing by remember { mutableStateOf(false) }
             var importMessage by remember { mutableStateOf("") }
             fun persist(items: List<Concert>) {
                 val a = JSONArray()
-                items.forEach { c -> a.put(JSONObject().put("id",c.id).put("artist",c.artist).put("place",c.place).put("date",c.date).put("venue",c.venue).put("sourceUrl",c.sourceUrl).put("lat",c.lat).put("lon",c.lon)) }
+                items.forEach { c -> a.put(JSONObject().put("id",c.id).put("artist",c.artist).put("place",c.place).put("date",c.date).put("venue",c.venue).put("sourceUrl",c.sourceUrl).put("lat",c.lat).put("lon",c.lon).put("rating",c.rating ?: -1.0)) }
                 prefs.edit().putString("items",a.toString()).apply()
                 concerts = items
             }
@@ -92,14 +101,30 @@ class MainActivity : ComponentActivity() {
                             }
                             1,2 -> {
                                 if(tab==2) OutlinedTextField(query,{query=it},label={Text("Artist, Ort oder Venue suchen")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-                                val filtered=concerts.filter { listOf(it.artist,it.place,it.venue).any { s->s.contains(query,true) } }.sortedByDescending { it.date }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                    listOf("Alle", "Vergangene", "Zukünftige").forEach { filter ->
+                                        FilterChip(selected=concertFilter==filter, onClick={concertFilter=filter}, label={Text(filter)})
+                                    }
+                                }
+                                val today = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY,0); set(Calendar.MINUTE,0); set(Calendar.SECOND,0); set(Calendar.MILLISECOND,0) }.timeInMillis
+                                val filtered=concerts.filter { c ->
+                                    val matchesQuery=listOf(c.artist,c.place,c.venue).any { value -> value.contains(query,true) }
+                                    val millis=parseConcertDate(c.date)
+                                    val matchesDate=when(concertFilter) { "Vergangene" -> millis != null && millis < today; "Zukünftige" -> millis != null && millis >= today; else -> true }
+                                    matchesQuery && matchesDate
+                                }.sortedBy { parseConcertDate(it.date) ?: Long.MIN_VALUE }.let { list -> if(concertFilter=="Vergangene") list.reversed() else list }
+                                if(filtered.isEmpty()) Text(if(concertFilter=="Alle") "Keine passenden Konzerte gefunden." else "Keine ${concertFilter.lowercase()} Konzerte gefunden.", color=Color.Gray)
                                 LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                     items(filtered, key={it.id}) { c ->
                                         Card(colors=CardDefaults.cardColors(containerColor=panel), modifier=Modifier.fillMaxWidth()) {
                                             Row(Modifier.padding(14.dp), horizontalArrangement=Arrangement.SpaceBetween) {
-                                                Column(Modifier.weight(1f)) { Text(c.artist, fontWeight=FontWeight.Bold); Text("${c.place} · ${c.date}", color=Color.LightGray); Text(c.venue); if(c.sourceUrl.isNotBlank()) Text("Quelle: setlist.fm", color=blue, modifier=Modifier.clickable { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(c.sourceUrl))) }) }
-                                                Column {
-                                                    IconButton(onClick={addConcertToCalendar(c)}) { Icon(Icons.Default.Event, "In Google Kalender übernehmen", tint=blue) }
+                                                Column(Modifier.weight(1f)) { Text(c.artist, fontWeight=FontWeight.Bold); Text("${c.place} · ${c.date}", color=Color.LightGray); Text(c.venue); ConcertRating(value=c.rating, onChange={ value -> persist(concerts.map { item -> if(item.id==c.id) item.copy(rating=value) else item }) }, compact=true); if(c.sourceUrl.isNotBlank()) Text("Quelle: setlist.fm", color=blue, modifier=Modifier.clickable { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(c.sourceUrl))) }) }
+                                                Column(horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally) {
+                                                    TextButton(onClick={addConcertToCalendar(c)}, modifier=Modifier.padding(0.dp)) {
+                                                        Icon(Icons.Default.Event, contentDescription=null, tint=blue)
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("Kalender", color=blue)
+                                                    }
                                                     IconButton(onClick={persist(concerts.filterNot { it.id==c.id })}) { Icon(Icons.Default.Delete, "Löschen", tint=Color.LightGray) }
                                                 }
                                             }
@@ -159,7 +184,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun addConcertToCalendar(concert: Concert) {
-        val parsedDate = listOf("dd.MM.yyyy", "yyyy-MM-dd").firstNotNullOfOrNull { pattern ->
+        val parsedDate = listOf("dd.MM.yyyy", "yyyy-MM-dd", "dd-MM-yyyy").firstNotNullOfOrNull { pattern ->
             runCatching {
                 SimpleDateFormat(pattern, Locale.GERMANY).apply { isLenient = false }.parse(concert.date)
             }.getOrNull()
@@ -177,9 +202,12 @@ class MainActivity : ComponentActivity() {
         calendar.add(Calendar.DAY_OF_YEAR, 1)
         val end = calendar.timeInMillis
         val intent = Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI).apply {
-            putExtra(CalendarContract.Events.TITLE, concert.artist)
-            putExtra(CalendarContract.Events.EVENT_LOCATION, "${concert.venue}, ${concert.place}")
-            putExtra(CalendarContract.Events.DESCRIPTION, "Konzert erfasst mit My Concerts")
+            putExtra(CalendarContract.Events.TITLE, "Konzert: ${concert.artist}")
+            putExtra(CalendarContract.Events.EVENT_LOCATION, listOf(concert.venue, concert.place).filter { it.isNotBlank() }.joinToString(", "))
+            putExtra(CalendarContract.Events.DESCRIPTION, buildString {
+                append("Konzert erfasst mit My Concerts")
+                if (concert.sourceUrl.isNotBlank()) append("\n\nSetlist: ${concert.sourceUrl}")
+            })
             putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
             putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
             putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
@@ -195,6 +223,7 @@ private fun ConcertForm(onDismiss:()->Unit, onSave:(Concert)->Unit) {
     var place by remember { mutableStateOf("") }
     var date by remember { mutableStateOf("") }
     var venue by remember { mutableStateOf("") }
+    var rating by remember { mutableStateOf<Double?>(null) }
     val valid=artist.isNotBlank() && place.isNotBlank() && date.isNotBlank() && venue.isNotBlank()
     AlertDialog(onDismissRequest=onDismiss, title={Text("Konzert erfassen")}, text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -202,38 +231,104 @@ private fun ConcertForm(onDismiss:()->Unit, onSave:(Concert)->Unit) {
             OutlinedTextField(place,{place=it},label={Text("Ort *")},singleLine=true)
             OutlinedTextField(date,{date=it},label={Text("Datum * (TT.MM.JJJJ)")},singleLine=true)
             OutlinedTextField(venue,{venue=it},label={Text("Venue *")},singleLine=true)
+            Text("Deine Bewertung", fontWeight=FontWeight.SemiBold)
+            ConcertRating(value=rating, onChange={rating=it})
         }
-    }, confirmButton={ TextButton(onClick={onSave(Concert(System.currentTimeMillis(),artist.trim(),place.trim(),date.trim(),venue.trim()))}, enabled=valid){Text("Speichern")} }, dismissButton={TextButton(onClick=onDismiss){Text("Abbrechen")}})
+    }, confirmButton={ TextButton(onClick={onSave(Concert(System.currentTimeMillis(),artist.trim(),place.trim(),date.trim(),venue.trim(), rating=rating))}, enabled=valid){Text("Speichern")} }, dismissButton={TextButton(onClick=onDismiss){Text("Abbrechen")}})
+}
+
+@Composable
+private fun ConcertRating(value: Double?, onChange: (Double?) -> Unit, compact: Boolean = false) {
+    val gold = Color(0xFFFFC247)
+    Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(1.dp)) {
+        for (index in 0 until 5) {
+            Box(Modifier.size(if(compact) 20.dp else 30.dp)) {
+                val current = value ?: 0.0
+                val icon = when { current >= index + 1.0 -> Icons.Default.Star; current >= index + 0.5 -> Icons.Default.StarHalf; else -> Icons.Default.StarBorder }
+                Icon(icon, contentDescription=null, tint=if(current >= index + 0.5) gold else Color.Gray, modifier=Modifier.fillMaxSize().padding(if(compact) 2.dp else 1.dp))
+                Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxHeight().clickable { onChange(index + 0.5) })
+                    Box(Modifier.weight(1f).fillMaxHeight().clickable { onChange(index + 1.0) })
+                }
+            }
+        }
+        if(!compact) {
+            TextButton(onClick={onChange(0.0)}, contentPadding=PaddingValues(horizontal=4.dp)) { Text("0") }
+            Text(value?.let { String.format(Locale.GERMANY, "%.1f", it) } ?: "–", color=Color.LightGray, style=MaterialTheme.typography.labelLarge)
+            if(value != null) TextButton(onClick={onChange(null)}, contentPadding=PaddingValues(horizontal=2.dp)) { Text("×") }
+        }
+    }
 }
 
 @Composable
 private fun ConcertMap(concerts: List<Concert>) {
     val context = LocalContext.current
     var mapped by remember { mutableStateOf(concerts) }
-    var status by remember { mutableStateOf("Orte werden lokal ermittelt …") }
+    var status by remember { mutableStateOf("Konzertorte werden ermittelt …") }
+
     LaunchedEffect(concerts) {
-        val geocoder = Geocoder(context, Locale.getDefault())
-        mapped = concerts.map { c ->
-            if (c.lat != 0.0 && c.lon != 0.0) c else {
-                val address = "${c.venue}, ${c.place}"
-                val point = runCatching { geocoder.getFromLocationName(address, 1)?.firstOrNull() }.getOrNull()
-                if (point != null) c.copy(lat=point.latitude, lon=point.longitude) else c
+        status = "Konzertorte werden ermittelt …"
+        mapped = withContext(Dispatchers.IO) {
+            val geocoder = Geocoder(context, Locale.getDefault())
+            concerts.map { concert ->
+                if (concert.lat != 0.0 && concert.lon != 0.0) concert else {
+                    val address = listOf(concert.venue, concert.place).filter { it.isNotBlank() }.joinToString(", ")
+                    val point = if (address.isBlank()) null else
+                        runCatching { geocoder.getFromLocationName(address, 1)?.firstOrNull() }.getOrNull()
+                    if (point != null) concert.copy(lat = point.latitude, lon = point.longitude) else concert
+                }
             }
         }
         val count = mapped.count { it.lat != 0.0 && it.lon != 0.0 }
         status = "$count von ${concerts.size} Konzerten auf der Karte gefunden."
     }
-    Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Text("Deine Konzertorte", style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.Bold)
-        Text(status, color=Color.LightGray, style=MaterialTheme.typography.bodySmall)
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Deine Konzertorte", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(status, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
         if (mapped.any { it.lat != 0.0 && it.lon != 0.0 }) {
-            val points = mapped.filter { it.lat != 0.0 && it.lon != 0.0 }.joinToString(",") { "[${it.lat},${it.lon},${JSONObject.quote(it.artist + " · " + it.venue + " · " + it.date)}]" }
-            val html = """<!doctype html><html><head><meta name='viewport' content='width=device-width, initial-scale=1'><link rel='stylesheet' href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'/><script src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'></script><style>html,body,#map{height:100%;margin:0;background:#101216}</style></head><body><div id='map'></div><script>var pts=[$points];var map=L.map('map').setView(pts.length?[pts[0][0],pts[0][1]]:[48.2,16.37],pts.length?5:4);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);var bounds=[];pts.forEach(p=>{L.marker([p[0],p[1]]).addTo(map).bindPopup(p[2]);bounds.push([p[0],p[1]])});if(bounds.length>1)map.fitBounds(bounds,{padding:[20,20]});</script></body></html>"""
-            AndroidView(factory={ ctx -> WebView(ctx).apply { settings.javaScriptEnabled=true; webViewClient=WebViewClient(); loadDataWithBaseURL("https://www.openstreetmap.org",html,"text/html","UTF-8",null) } }, modifier=Modifier.fillMaxWidth().weight(1f))
+            val points = mapped.filter { it.lat != 0.0 && it.lon != 0.0 }
+                .joinToString(",") { "[${it.lat},${it.lon},${JSONObject.quote(it.artist + " · " + it.venue + " · " + it.date)}]" }
+            val html = """<!doctype html>
+<html><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>html,body,#map{height:100%;width:100%;margin:0;padding:0;background:#101216}#error{color:white;font:14px sans-serif;padding:16px}</style>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+</head><body><div id="map"><div id="error">Karte wird geladen …</div></div>
+<script>
+(function(){
+ const pts=[$points];
+ function showError(msg){document.getElementById('map').innerHTML='<div id="error">'+msg+'</div>';}
+ if(typeof L==='undefined'){showError('Die Kartenbibliothek konnte nicht geladen werden. Bitte Internetverbindung prüfen.');return;}
+ try {
+  const map=L.map('map').setView(pts.length?[pts[0][0],pts[0][1]]:[48.2,16.37],pts.length?5:4);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+  const bounds=[];
+  pts.forEach(p=>{L.marker([p[0],p[1]]).addTo(map).bindPopup(p[2]);bounds.push([p[0],p[1]]);});
+  if(bounds.length>1) map.fitBounds(bounds,{padding:[24,24]});
+  setTimeout(()=>map.invalidateSize(),250);
+ } catch(e){showError('Fehler beim Anzeigen der Karte: '+e.message);}
+})();
+</script></body></html>""".replace("$points", points)
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        setBackgroundColor(AndroidColor.rgb(16, 18, 22))
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.loadsImagesAutomatically = true
+                        settings.blockNetworkImage = false
+                        webChromeClient = WebChromeClient()
+                        webViewClient = WebViewClient()
+                        loadDataWithBaseURL("https://cdn.jsdelivr.net/", html, "text/html", "UTF-8", null)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().weight(1f).heightIn(min = 420.dp)
+            )
         } else {
-            Text("Noch keine Orte gefunden. Prüfe, ob Ort und Venue vollständig angegeben sind.", color=Color.Gray)
+            Text("Noch keine Orte gefunden. Prüfe, ob Ort und Venue vollständig angegeben sind.", color = Color.Gray)
         }
-        Text("Kartenmaterial © OpenStreetMap · Die Ortsbestimmung erfolgt über den Geocoder deines Android-Geräts.", color=Color.Gray, style=MaterialTheme.typography.bodySmall)
+        Text("Kartenmaterial © OpenStreetMap · Die Ortsbestimmung erfolgt über den Geocoder deines Android-Geräts.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -249,64 +344,27 @@ private fun ConcertStatistics(concerts: List<Concert>) {
             StatTile("Artists", concerts.map { it.artist }.distinct().size.toString(), Modifier.weight(1f))
             StatTile("Orte", places.toString(), Modifier.weight(1f))
         }
-        
-Text("Konzerte pro Jahr", fontWeight = FontWeight.SemiBold)
-
-if (years.isEmpty()) {
-    Text(
-        "Noch keine auswertbaren Datumsangaben.",
-        color = Color.Gray
-    )
-} else {
-    val yearEntries = years.entries
-        .sortedBy { it.key }
-        .takeLast(10)
-
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(170.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.Bottom
-    ) {
-        val max = (yearEntries.maxOfOrNull { it.value } ?: 1)
-            .coerceAtLeast(1)
-            .toFloat()
-
-        yearEntries.forEach { entry ->
-            val year = entry.key
-            val count = entry.value
-
-            Column(
-                Modifier.weight(1f),
-                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Bottom
-            ) {
-                Text(
-                    count.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.LightGray
-                )
-
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height((110f * count / max).coerceAtLeast(5f).dp)
-                        .background(blue, MaterialTheme.shapes.small)
-                )
-
-                Text(
-                    year.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.Gray
-                )
+        val rated = concerts.mapNotNull { it.rating }
+        Card(colors=CardDefaults.cardColors(containerColor=panel), modifier=Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement=Arrangement.SpaceBetween) {
+                Column { Text("Durchschnittsbewertung", color=Color.Gray); Text(if(rated.isEmpty()) "Noch keine Bewertungen" else String.format(Locale.GERMANY, "%.1f / 5", rated.average()), style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.Bold) }
+                if(rated.isNotEmpty()) Text("★", color=Color(0xFFFFC247), style=MaterialTheme.typography.headlineMedium)
             }
         }
-    }
-}
-
-Text("Meistgesehene Artists", fontWeight = FontWeight.SemiBold)
-
+        Text("Konzerte pro Jahr", fontWeight=FontWeight.SemiBold)
+        if (years.isEmpty()) Text("Noch keine auswertbaren Datumsangaben.", color=Color.Gray) else {
+            Row(Modifier.fillMaxWidth().height(170.dp), horizontalArrangement=Arrangement.spacedBy(6.dp), verticalAlignment=androidx.compose.ui.Alignment.Bottom) {
+                val max = (years.values.maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
+                years.entries.takeLast(10).forEach { (year,count) ->
+                    Column(Modifier.weight(1f), horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement=Arrangement.Bottom) {
+                        Text(count.toString(), style=MaterialTheme.typography.labelSmall, color=Color.LightGray)
+                        Box(Modifier.fillMaxWidth().height((110f*count/max).coerceAtLeast(5f).dp), androidx.compose.ui.Alignment.BottomCenter) { Modifier.fillMaxSize().background(blue, MaterialTheme.shapes.small) }
+                        Text(year.toString(), style=MaterialTheme.typography.labelSmall, color=Color.Gray)
+                    }
+                }
+            }
+        }
+        Text("Meistgesehene Artists", fontWeight=FontWeight.SemiBold)
         artists.forEachIndexed { index, item ->
             Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) { Text("${index+1}. ${item.key}"); Text("${item.value}×", color=Color.LightGray) }
