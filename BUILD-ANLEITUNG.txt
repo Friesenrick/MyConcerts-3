@@ -35,3 +35,9 @@ Beim Antippen öffnet Android die Kalender-App mit einem ganztägigen Termin
 (Titel = Artist, Ort = Venue und Stadt). Der Termin wird erst nach Bestätigung
 in der Kalender-App gespeichert. Es ist keine Kalender-Berechtigung nötig.
 Unterstützte Datumsformate: TT.MM.JJJJ und JJJJ-MM-TT.
+
+NEU: Konzertbewertungen
+- Beim Erfassen eines Konzerts kann eine Bewertung von 0 bis 5 Sternen in 0,5er-Schritten vergeben werden.
+- In der Konzertliste lässt sich die Bewertung jederzeit durch Antippen der linken/rechten Sternhälfte ändern.
+- Eine Bewertung kann im Erfassungsdialog über das × wieder entfernt werden.
+- Die Statistik zeigt den Durchschnitt aller bewerteten Konzerte; nicht bewertete Einträge werden nicht mitgerechnet.
