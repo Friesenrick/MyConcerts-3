@@ -384,12 +384,7 @@ private fun ConcertStatistics(concerts: List<Concert>) {
         )
     }
 }
-                    Column(Modifier.weight(1f), horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement=Arrangement.Bottom) {
-                        Text(count.toString(), style=MaterialTheme.typography.labelSmall, color=Color.LightGray)
-                        Box(Modifier.fillMaxWidth().height((110f*count/max).coerceAtLeast(5f).dp), androidx.compose.ui.Alignment.BottomCenter) { Modifier.fillMaxSize().background(blue, MaterialTheme.shapes.small) }
-                        Text(year.toString(), style=MaterialTheme.typography.labelSmall, color=Color.Gray)
-                    }
-                }
+
             }
         }
         Text("Meistgesehene Artists", fontWeight=FontWeight.SemiBold)
